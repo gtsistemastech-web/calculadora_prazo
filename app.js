@@ -23,13 +23,16 @@ const DIAS_SEMANA = [
   "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"
 ];
 
-// Feriados e recessos extras pré-carregados (iguais aos do sistema original)
+// Feriados e recessos extras pré-carregados
+const STORAGE_KEY_FERIADOS = "prazocontrol_feriados_extra_v2";
+
 const FERIADOS_PADRAO_EXTRA = [
   { tipo: "dia", nome: "Corpus Christi - Ponto Facultativo", data: "05/06" },
   { tipo: "dia", nome: "Dia do Servidor Público", data: "28/10" },
   { tipo: "dia", nome: "Dia da Justiça", data: "08/12" },
   { tipo: "dia", nome: "Aniversário de Goiânia", data: "24/10" },
-  { tipo: "periodo", nome: "Recesso Forense (Art. 220 CPC)", dataInicio: "20/12", dataFim: "20/01" }
+  { tipo: "dia", nome: "Ponto Facultativo", data: "07/12/2026" },
+  { tipo: "periodo", nome: "Recesso Forense", dataInicio: "20/12", dataFim: "06/01" }
 ];
 
 // ══════════════════════════════════════════════════
@@ -87,7 +90,7 @@ window.toggleMobileMenu = () => {
 };
 
 function inicializarFeriados() {
-  const salvos = localStorage.getItem("prazocontrol_feriados_extra");
+  const salvos = localStorage.getItem(STORAGE_KEY_FERIADOS);
   if (salvos) {
     try {
       feriadosExtra = JSON.parse(salvos);
@@ -95,13 +98,14 @@ function inicializarFeriados() {
       feriadosExtra = [...FERIADOS_PADRAO_EXTRA];
     }
   } else {
+    localStorage.removeItem("prazocontrol_feriados_extra");
     feriadosExtra = [...FERIADOS_PADRAO_EXTRA];
     salvarFeriadosExtraStorage();
   }
 }
 
 function salvarFeriadosExtraStorage() {
-  localStorage.setItem("prazocontrol_feriados_extra", JSON.stringify(feriadosExtra));
+  localStorage.setItem(STORAGE_KEY_FERIADOS, JSON.stringify(feriadosExtra));
 }
 
 function inicializarDataCalculo() {
