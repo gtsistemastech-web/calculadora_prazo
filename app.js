@@ -1,6 +1,7 @@
 /**
  * PrazoControl - Módulo Calculadora e Configurações (Restrito ao ADM)
- * Arquitetura Vanilla JavaScript (ES6+), Web Crypto API (SHA-256) e LocalStorage.
+ * Arquitetura Vanilla JavaScript (ES6+), Web Crypto API (SHA-256),
+ * sincronização pública via feriados.json (GitHub Pages) e rascunhos em LocalStorage.
  */
 
 // ══════════════════════════════════════════════════
@@ -23,22 +24,30 @@ const DIAS_SEMANA = [
   "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"
 ];
 
-// Feriados e recessos extras pré-carregados
-const STORAGE_KEY_FERIADOS = "prazocontrol_feriados_extra_v2";
+const STORAGE_KEY_LOCAIS = "prazocontrol_feriados_locais_v3";
+const STORAGE_KEY_OCULTOS = "prazocontrol_feriados_ocultos_v3";
+const MAX_DIAS_CALCULO = 3650;
 
+// Fallback embutido caso a página seja aberta via file:// sem servidor HTTP
 const FERIADOS_PADRAO_EXTRA = [
-  { tipo: "dia", nome: "Corpus Christi - Ponto Facultativo", data: "05/06" },
+  { tipo: "dia", nome: "Corpus Christi - Ponto Facultativo", data: "05/06/2026" },
   { tipo: "dia", nome: "Dia do Servidor Público", data: "28/10" },
   { tipo: "dia", nome: "Dia da Justiça", data: "08/12" },
   { tipo: "dia", nome: "Aniversário de Goiânia", data: "24/10" },
   { tipo: "dia", nome: "Ponto Facultativo", data: "07/12/2026" },
-  { tipo: "periodo", nome: "Recesso Forense", dataInicio: "20/12", dataFim: "06/01" }
+  { tipo: "periodo", nome: "Recesso Forense", dataInicio: "20/12", dataFim: "06/01" },
+  { tipo: "periodo", nome: "Semana Santa", dataInicio: "24/03/2027", dataFim: "26/03/2027" },
+  { tipo: "periodo", nome: "Carnaval", dataInicio: "08/02/2027", dataFim: "09/02/2027" }
 ];
 
 // ══════════════════════════════════════════════════
 // ESTADO GLOBAL DA APLICAÇÃO
 // ══════════════════════════════════════════════════
+let feriadosGlobais = [];
+let feriadosLocais = [];
+let feriadosOcultos = [];
 let feriadosExtra = [];
+
 let isAdmAutenticado = false;
 let tipoCadastroFeriado = "dia";
 let telaAtual = "calc";
@@ -50,13 +59,68 @@ let dadosUltimoCalculoDuplo = null;
 const HASH_SENHA_PADRAO = "240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9";
 
 // ══════════════════════════════════════════════════
+// UTILITÁRIOS DE SEGURANÇA & VALIDAÇÃO
+// ══════════════════════════════════════════════════
+function escapeHtml(texto) {
+  return String(texto ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function normalizarItemFeriado(item) {
+  if (!item || typeof item !== "object" || !item.nome) return null;
+  const nome = String(item.nome).trim();
+  if (!nome) return null;
+
+  if (item.tipo === "periodo" || (item.dataInicio && item.dataFim)) {
+    const dataInicio = String(item.dataInicio || "").trim();
+    const dataFim = String(item.dataFim || "").trim();
+    if (!validarFormatoDataBR(dataInicio) || !validarFormatoDataBR(dataFim)) return null;
+    return { tipo: "periodo", nome, dataInicio, dataFim };
+  }
+
+  if (item.data) {
+    const data = String(item.data).trim();
+    if (!validarFormatoDataBR(data)) return null;
+    return { tipo: "dia", nome, data };
+  }
+
+  return null;
+}
+
+function validarFormatoDataBR(str) {
+  const match = /^(\d{2})\/(\d{2})(?:\/(\d{4}))?$/.exec(String(str || "").trim());
+  if (!match) return false;
+
+  const dia = Number(match[1]);
+  const mes = Number(match[2]);
+  const ano = match[3] ? Number(match[3]) : 2024; // 2024 é bissexto para permitir 29/02 em datas anuais
+
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;
+  if (match[3] && (ano < 1900 || ano > 2100)) return false;
+
+  const teste = new Date(ano, mes - 1, dia);
+  return teste.getFullYear() === ano && teste.getMonth() === mes - 1 && teste.getDate() === dia;
+}
+
+function gerarChaveFeriado(f) {
+  if (f.tipo === "periodo" || f.dataInicio) {
+    return `periodo|${f.nome}|${f.dataInicio}|${f.dataFim}`;
+  }
+  return `dia|${f.nome}|${f.data}`;
+}
+
+// ══════════════════════════════════════════════════
 // INICIALIZAÇÃO
 // ══════════════════════════════════════════════════
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   inicializarTema();
-  inicializarFeriados();
   inicializarAutenticacao();
   inicializarDataCalculo();
+  await inicializarFeriados();
   renderFeriadosChips();
   executarCalculo();
 });
@@ -89,23 +153,65 @@ window.toggleMobileMenu = () => {
   document.getElementById("sidebar").classList.toggle("mobile-open");
 };
 
-function inicializarFeriados() {
-  const salvos = localStorage.getItem(STORAGE_KEY_FERIADOS);
-  if (salvos) {
-    try {
-      feriadosExtra = JSON.parse(salvos);
-    } catch (e) {
-      feriadosExtra = [...FERIADOS_PADRAO_EXTRA];
-    }
-  } else {
-    localStorage.removeItem("prazocontrol_feriados_extra");
-    feriadosExtra = [...FERIADOS_PADRAO_EXTRA];
-    salvarFeriadosExtraStorage();
+async function carregarFeriadosDoServidor() {
+  try {
+    const resp = await fetch(`./feriados.json?t=${Date.now()}`, { cache: "no-store" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const dados = await resp.json();
+    if (!Array.isArray(dados)) throw new Error("feriados.json não contém uma lista.");
+    const normalizados = dados.map(normalizarItemFeriado).filter(Boolean);
+    feriadosGlobais = normalizados;
+    return true;
+  } catch (err) {
+    console.warn("Não foi possível carregar feriados.json do servidor; usando fallback local.", err);
+    feriadosGlobais = [...FERIADOS_PADRAO_EXTRA];
+    return false;
   }
 }
 
-function salvarFeriadosExtraStorage() {
-  localStorage.setItem(STORAGE_KEY_FERIADOS, JSON.stringify(feriadosExtra));
+async function inicializarFeriados() {
+  // Remove chaves legadas para garantir que visitantes antigos recebam os feriados de feriados.json
+  localStorage.removeItem("prazocontrol_feriados_extra");
+  localStorage.removeItem("prazocontrol_feriados_extra_v2");
+
+  await carregarFeriadosDoServidor();
+
+  try {
+    const salvosLocais = localStorage.getItem(STORAGE_KEY_LOCAIS);
+    feriadosLocais = salvosLocais ? JSON.parse(salvosLocais).map(normalizarItemFeriado).filter(Boolean) : [];
+  } catch (e) {
+    feriadosLocais = [];
+  }
+
+  try {
+    const salvosOcultos = localStorage.getItem(STORAGE_KEY_OCULTOS);
+    feriadosOcultos = salvosOcultos ? JSON.parse(salvosOcultos) : [];
+    if (!Array.isArray(feriadosOcultos)) feriadosOcultos = [];
+  } catch (e) {
+    feriadosOcultos = [];
+  }
+
+  reconstruirListaFeriados();
+}
+
+function reconstruirListaFeriados() {
+  const chavesOcultas = new Set(feriadosOcultos);
+  const globaisVisiveis = feriadosGlobais.filter(f => !chavesOcultas.has(gerarChaveFeriado(f)));
+
+  const mapaChaves = new Set(globaisVisiveis.map(gerarChaveFeriado));
+  const locaisSemDuplicata = feriadosLocais.filter(f => {
+    const chave = gerarChaveFeriado(f);
+    if (mapaChaves.has(chave)) return false;
+    mapaChaves.add(chave);
+    return true;
+  });
+
+  feriadosExtra = [...globaisVisiveis, ...locaisSemDuplicata];
+}
+
+function salvarRascunhoLocalStorage() {
+  localStorage.setItem(STORAGE_KEY_LOCAIS, JSON.stringify(feriadosLocais));
+  localStorage.setItem(STORAGE_KEY_OCULTOS, JSON.stringify(feriadosOcultos));
 }
 
 function inicializarDataCalculo() {
@@ -120,6 +226,9 @@ function inicializarDataCalculo() {
 // SISTEMA DE AUTENTICAÇÃO E CONTROLE ADM (SHA-256)
 // ══════════════════════════════════════════════════
 async function calcularHashSHA256(texto) {
+  if (!window.crypto || !window.crypto.subtle) {
+    throw new Error("Web Crypto API indisponível neste contexto (use HTTPS ou localhost).");
+  }
   const msgUint8 = new TextEncoder().encode(texto);
   const hashBuffer = await crypto.subtle.digest("SHA-256", msgUint8);
   const hashArray = Array.from(new Uint8Array(hashBuffer));
@@ -185,7 +294,6 @@ function atualizarInterfaceAutenticacao() {
     }
   }
 
-  // Atualiza exibição da tela de configurações
   if (telaAtual === "config") {
     atualizarVisaoConfig();
   }
@@ -193,7 +301,6 @@ function atualizarInterfaceAutenticacao() {
 
 window.toggleAuthAdmin = () => {
   if (isAdmAutenticado) {
-    // Logout
     isAdmAutenticado = false;
     sessionStorage.removeItem("prazocontrol_adm_auth");
     atualizarInterfaceAutenticacao();
@@ -221,21 +328,25 @@ window.autenticarAdm = async () => {
     return;
   }
 
-  const hashDigitado = await calcularHashSHA256(senhaDigitada);
-  const hashSalvo = localStorage.getItem("prazocontrol_adm_hash") || HASH_SENHA_PADRAO;
+  try {
+    const hashDigitado = await calcularHashSHA256(senhaDigitada);
+    const hashSalvo = localStorage.getItem("prazocontrol_adm_hash") || HASH_SENHA_PADRAO;
 
-  if (hashDigitado === hashSalvo) {
-    isAdmAutenticado = true;
-    sessionStorage.setItem("prazocontrol_adm_auth", "true");
-    atualizarInterfaceAutenticacao();
-    fecharModal("modal-login-adm");
-    toast("ok", "Autenticado com sucesso como Administrador!");
-    if (telaAtual === "config") {
-      atualizarVisaoConfig();
+    if (hashDigitado === hashSalvo) {
+      isAdmAutenticado = true;
+      sessionStorage.setItem("prazocontrol_adm_auth", "true");
+      atualizarInterfaceAutenticacao();
+      fecharModal("modal-login-adm");
+      toast("ok", "Autenticado com sucesso como Administrador!");
+      if (telaAtual === "config") {
+        atualizarVisaoConfig();
+      }
+    } else {
+      toast("erro", "Senha incorreta. Tente novamente.");
+      input.select();
     }
-  } else {
-    toast("erro", "Senha incorreta. Tente novamente.");
-    input.select();
+  } catch (err) {
+    toast("erro", err.message);
   }
 };
 
@@ -260,11 +371,15 @@ window.alterarSenhaAdm = async () => {
     return;
   }
 
-  const novoHash = await calcularHashSHA256(nova);
-  localStorage.setItem("prazocontrol_adm_hash", novoHash);
-  document.getElementById("adm-nova-senha").value = "";
-  document.getElementById("adm-confirma-senha").value = "";
-  toast("ok", "Senha de Administrador alterada com sucesso!");
+  try {
+    const novoHash = await calcularHashSHA256(nova);
+    localStorage.setItem("prazocontrol_adm_hash", novoHash);
+    document.getElementById("adm-nova-senha").value = "";
+    document.getElementById("adm-confirma-senha").value = "";
+    toast("ok", "Senha de Administrador alterada com sucesso!");
+  } catch (err) {
+    toast("erro", err.message);
+  }
 };
 
 // ══════════════════════════════════════════════════
@@ -273,17 +388,14 @@ window.alterarSenhaAdm = async () => {
 window.navegarPara = (tela) => {
   telaAtual = tela;
 
-  // Botões da sidebar
   document.querySelectorAll(".nav-item").forEach(b => b.classList.remove("ativo"));
   const btnNav = document.getElementById(`btn-nav-${tela}`);
   if (btnNav) btnNav.classList.add("ativo");
 
-  // Seções principais
   document.querySelectorAll(".tela-section").forEach(s => s.classList.add("hidden"));
   const secao = document.getElementById(`tela-${tela}`);
   if (secao) secao.classList.remove("hidden");
 
-  // Título e subtítulo
   const titleEl = document.getElementById("page-title");
   const subEl = document.getElementById("page-subtitle");
 
@@ -297,7 +409,6 @@ window.navegarPara = (tela) => {
     atualizarVisaoConfig();
   }
 
-  // Fecha menu mobile após navegação
   document.getElementById("sidebar").classList.remove("mobile-open");
 };
 
@@ -321,7 +432,7 @@ function atualizarVisaoConfig() {
 function dataParaObj(str) {
   if (!str) return new Date();
   const [y, m, d] = str.split("-").map(Number);
-  return new Date(y, m - 1, d, 12, 0, 0); // 12h para evitar desvios de DST/fuso
+  return new Date(y, m - 1, d, 12, 0, 0);
 }
 
 function objParaStr(dt) {
@@ -333,14 +444,13 @@ function objParaStr(dt) {
 
 function formatarDataBR(strOuDate) {
   if (!strOuDate) return "";
-  let dt = typeof strOuDate === "string" ? dataParaObj(strOuDate) : strOuDate;
+  const dt = typeof strOuDate === "string" ? dataParaObj(strOuDate) : strOuDate;
   const d = String(dt.getDate()).padStart(2, "0");
   const m = String(dt.getMonth() + 1).padStart(2, "0");
   const y = dt.getFullYear();
   return `${d}/${m}/${y}`;
 }
 
-// Algoritmo de Gauss para cálculo dos feriados móveis
 function calcularFeriadosMoveis(ano) {
   const a = ano % 19;
   const b = Math.floor(ano / 100);
@@ -358,7 +468,7 @@ function calcularFeriadosMoveis(ano) {
   const dia = ((h + l - 7 * m2 + 114) % 31) + 1;
 
   const pascoa = new Date(ano, mes - 1, dia, 12, 0, 0);
-  
+
   const sextaSanta = new Date(pascoa);
   sextaSanta.setDate(pascoa.getDate() - 2);
 
@@ -389,24 +499,23 @@ function dataEstaNoPeriodo(dateObj, dataInicioStr, dataFimStr) {
   const iniPartes = dataInicioStr.split("/").map(Number);
   const fimPartes = dataFimStr.split("/").map(Number);
 
+  if (iniPartes.some(Number.isNaN) || fimPartes.some(Number.isNaN)) return false;
+
   if (iniPartes.length === 3 && fimPartes.length === 3) {
     const dtIni = new Date(iniPartes[2], iniPartes[1] - 1, iniPartes[0], 0, 0, 0);
     const dtFim = new Date(fimPartes[2], fimPartes[1] - 1, fimPartes[0], 23, 59, 59);
     const dtAlvo = new Date(y, m - 1, d, 12, 0, 0);
     return dtAlvo >= dtIni && dtAlvo <= dtFim;
-  } else {
-    // Apenas DD/MM (recorrente anualmente, como recesso 20/12 a 20/01)
-    const valAtual = m * 100 + d;
-    const valIni = iniPartes[1] * 100 + iniPartes[0];
-    const valFim = fimPartes[1] * 100 + fimPartes[0];
-
-    if (valIni <= valFim) {
-      return valAtual >= valIni && valAtual <= valFim;
-    } else {
-      // Vira o ano (ex: 20/12 a 20/01)
-      return valAtual >= valIni || valAtual <= valFim;
-    }
   }
+
+  const valAtual = m * 100 + d;
+  const valIni = iniPartes[1] * 100 + iniPartes[0];
+  const valFim = fimPartes[1] * 100 + fimPartes[0];
+
+  if (valIni <= valFim) {
+    return valAtual >= valIni && valAtual <= valFim;
+  }
+  return valAtual >= valIni || valAtual <= valFim;
 }
 
 function obterNomeFeriado(dateObj) {
@@ -509,6 +618,8 @@ window.executarCalculo = () => {
   const cardCorridos = document.getElementById("calc-res-corridos");
   const cardDuplo = document.getElementById("calc-res-duplo");
 
+  renderFeriadosChips();
+
   if (!dataInicioStr) {
     wrapEmpty?.classList.remove("hidden");
     cardUteis?.classList.add("hidden");
@@ -525,16 +636,19 @@ window.executarCalculo = () => {
     cardUteis?.classList.add("hidden");
     cardCorridos?.classList.add("hidden");
 
-    const qtd1 = parseInt(document.getElementById("calc-duplo-qtd1")?.value) || 0;
+    const qtd1Raw = parseInt(document.getElementById("calc-duplo-qtd1")?.value, 10) || 0;
     const tipo1 = document.getElementById("calc-duplo-tipo1")?.value || "corridos";
-    const qtd2 = parseInt(document.getElementById("calc-duplo-qtd2")?.value) || 0;
+    const qtd2Raw = parseInt(document.getElementById("calc-duplo-qtd2")?.value, 10) || 0;
     const tipo2 = document.getElementById("calc-duplo-tipo2")?.value || "uteis";
 
-    if (qtd1 <= 0 || qtd2 <= 0) {
+    if (qtd1Raw <= 0 || qtd2Raw <= 0) {
       wrapEmpty?.classList.remove("hidden");
       cardDuplo?.classList.add("hidden");
       return;
     }
+
+    const qtd1 = Math.min(qtd1Raw, MAX_DIAS_CALCULO);
+    const qtd2 = Math.min(qtd2Raw, MAX_DIAS_CALCULO);
 
     wrapEmpty?.classList.add("hidden");
     cardDuplo?.classList.remove("hidden");
@@ -542,22 +656,18 @@ window.executarCalculo = () => {
     const resDuplo = calcularPrazoDuplo(dtTermoInicial, qtd1, tipo1, qtd2, tipo2);
     dadosUltimoCalculoDuplo = resDuplo;
 
-    // Renderiza Vencimento Final
     const dataVencStr = formatarDataBR(resDuplo.vencimentoFinal);
     const diaSemanaVenc = DIAS_SEMANA[resDuplo.vencimentoFinal.getDay()];
     document.getElementById("calc-res-duplo-data").textContent = dataVencStr;
     document.getElementById("calc-res-duplo-diaSemana").textContent = diaSemanaVenc;
 
-    // Resumo dos cards rápidos
     const descTipo1 = tipo1 === "corridos" ? "corridos" : "úteis";
     const descTipo2 = tipo2 === "corridos" ? "corridos" : "úteis";
     document.getElementById("calc-res-duplo-card-etapa1").textContent = `${formatarDataBR(resDuplo.etapa1.termo)} (${DIAS_SEMANA[resDuplo.etapa1.termo.getDay()]})`;
     document.getElementById("calc-res-duplo-card-etapa2").textContent = `${dataVencStr} (${diaSemanaVenc})`;
 
-    // Linha do Tempo Visual (Stepper)
     let htmlTimeline = "";
 
-    // 1. Início / Envio
     htmlTimeline += `
       <div class="timeline-item">
         <div class="timeline-dot inicio"><i class="fas fa-paper-plane"></i></div>
@@ -571,7 +681,6 @@ window.executarCalculo = () => {
       </div>
     `;
 
-    // 2. Término da 1ª Etapa / Ciência
     const dataCienciaStr = formatarDataBR(resDuplo.etapa1.termo);
     const diaCiencia = DIAS_SEMANA[resDuplo.etapa1.termo.getDay()];
     let avisoProrrogacao1 = "";
@@ -597,7 +706,6 @@ window.executarCalculo = () => {
       </div>
     `;
 
-    // 3. Início da 2ª Etapa (CPC 224)
     const dataIniContStr = formatarDataBR(resDuplo.transicao.primeiroDiaContagem);
     const diaIniCont = DIAS_SEMANA[resDuplo.transicao.primeiroDiaContagem.getDay()];
     htmlTimeline += `
@@ -613,7 +721,6 @@ window.executarCalculo = () => {
       </div>
     `;
 
-    // 4. Vencimento Final
     let avisoProrrogacao2 = "";
     if (resDuplo.etapa2.prorrogou) {
       avisoProrrogacao2 = `
@@ -639,7 +746,6 @@ window.executarCalculo = () => {
 
     document.getElementById("calc-res-duplo-timeline").innerHTML = htmlTimeline;
 
-    // Detalhes extras e feriados
     let htmlDetalhes = `<div>Contagem combinada: <strong>${qtd1} dias ${descTipo1}</strong> de ciência/dilação + <strong>${qtd2} dias ${descTipo2}</strong> de prazo processual.</div>`;
 
     if (tipo2 === "uteis") {
@@ -650,7 +756,7 @@ window.executarCalculo = () => {
     if (todosFeriados.length > 0) {
       htmlDetalhes += `<div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">`;
       todosFeriados.forEach(f => {
-        htmlDetalhes += `<span class="badge-feriado extra" style="font-size:11px"><i class="fas fa-calendar-xmark"></i> ${f.data} - ${f.nome}</span>`;
+        htmlDetalhes += `<span class="badge-feriado extra" style="font-size:11px"><i class="fas fa-calendar-xmark"></i> ${escapeHtml(f.data)} - ${escapeHtml(f.nome)}</span>`;
       });
       htmlDetalhes += `</div>`;
     }
@@ -661,19 +767,21 @@ window.executarCalculo = () => {
 
   // ── MODO SIMPLES ──
   cardDuplo?.classList.add("hidden");
-  const diasUteis = parseInt(document.getElementById("calc-dias-uteis")?.value) || 0;
-  const diasCorridos = parseInt(document.getElementById("calc-dias-corridos")?.value) || 0;
+  const diasUteisRaw = parseInt(document.getElementById("calc-dias-uteis")?.value, 10) || 0;
+  const diasCorridosRaw = parseInt(document.getElementById("calc-dias-corridos")?.value, 10) || 0;
 
-  if (diasUteis <= 0 && diasCorridos <= 0) {
+  if (diasUteisRaw <= 0 && diasCorridosRaw <= 0) {
     wrapEmpty?.classList.remove("hidden");
     cardUteis?.classList.add("hidden");
     cardCorridos?.classList.add("hidden");
     return;
   }
 
+  const diasUteis = Math.min(diasUteisRaw, MAX_DIAS_CALCULO);
+  const diasCorridos = Math.min(diasCorridosRaw, MAX_DIAS_CALCULO);
+
   wrapEmpty?.classList.add("hidden");
 
-  // CÁLCULO: DIAS ÚTEIS
   if (diasUteis > 0) {
     cardUteis?.classList.remove("hidden");
     const resUteis = calcularPrazoUteis(dtTermoInicial, diasUteis);
@@ -689,7 +797,7 @@ window.executarCalculo = () => {
     if (resUteis.feriados.length > 0) {
       htmlDetalhes += `<div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">`;
       resUteis.feriados.forEach(f => {
-        htmlDetalhes += `<span class="badge-feriado extra" style="font-size:11px"><i class="fas fa-calendar-xmark"></i> ${f.data} - ${f.nome}</span>`;
+        htmlDetalhes += `<span class="badge-feriado extra" style="font-size:11px"><i class="fas fa-calendar-xmark"></i> ${escapeHtml(f.data)} - ${escapeHtml(f.nome)}</span>`;
       });
       htmlDetalhes += `</div>`;
     }
@@ -700,7 +808,6 @@ window.executarCalculo = () => {
     dadosUltimoCalculoSimples.uteis = null;
   }
 
-  // CÁLCULO: DIAS CORRIDOS
   if (diasCorridos > 0) {
     cardCorridos?.classList.remove("hidden");
     const resCorridos = calcularPrazoCorridos(dtTermoInicial, diasCorridos);
@@ -713,6 +820,13 @@ window.executarCalculo = () => {
     let htmlDetalhes = `<div>Prazo de <strong>${diasCorridos} dias corridos</strong> contado a partir de <strong>${dataInicioFormatada}</strong>.</div>`;
     if (resCorridos.diasProrrogados > 0) {
       htmlDetalhes += `<div style="margin-top:4px;">O prazo teórico venceu em dia não útil (${formatarDataBR(resCorridos.dataTeorica)}). Prorrogado em <strong>${resCorridos.diasProrrogados} dia(s)</strong> até o primeiro dia útil seguinte.</div>`;
+      if (resCorridos.feriados.length > 0) {
+        htmlDetalhes += `<div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">`;
+        resCorridos.feriados.forEach(f => {
+          htmlDetalhes += `<span class="badge-feriado extra" style="font-size:11px"><i class="fas fa-calendar-xmark"></i> ${escapeHtml(f.data)} - ${escapeHtml(f.nome)}</span>`;
+        });
+        htmlDetalhes += `</div>`;
+      }
     } else {
       htmlDetalhes += `<div style="margin-top:4px;">Contagem contínua. Termo final coincidiu com dia útil comum.</div>`;
     }
@@ -726,7 +840,7 @@ window.executarCalculo = () => {
 
 function calcularPrazoUteis(dataInicioObj, qtdDias) {
   let cont = 0;
-  let atual = new Date(dataInicioObj);
+  const atual = new Date(dataInicioObj);
   let finsDeSemana = 0;
   const feriados = [];
 
@@ -748,21 +862,25 @@ function calcularPrazoUteis(dataInicioObj, qtdDias) {
 }
 
 function calcularPrazoCorridos(dataInicioObj, qtdDias) {
-  let atual = new Date(dataInicioObj);
+  const atual = new Date(dataInicioObj);
   atual.setDate(atual.getDate() + qtdDias);
   const dataTeorica = new Date(atual);
 
   let diasProrrogados = 0;
+  const feriados = [];
   while (!ehDiaUtil(atual)) {
+    const nomeF = obterNomeFeriado(atual);
+    if (nomeF) {
+      feriados.push({ data: formatarDataBR(atual), nome: nomeF });
+    }
     atual.setDate(atual.getDate() + 1);
     diasProrrogados++;
   }
 
-  return { vencimento: atual, dataTeorica, diasProrrogados };
+  return { vencimento: atual, dataTeorica, diasProrrogados, feriados };
 }
 
 function calcularPrazoDuplo(dataInicioObj, qtd1, tipo1, qtd2, tipo2) {
-  // ETAPA 1 (ex.: 10 dias corridos de consulta eletrônica / ciência ficta)
   let termoEtapa1;
   let prorrogouEtapa1 = false;
   let dataTeoricaEtapa1 = null;
@@ -771,12 +889,10 @@ function calcularPrazoDuplo(dataInicioObj, qtd1, tipo1, qtd2, tipo2) {
   let finsDeSemanaEtapa1 = 0;
 
   if (tipo1 === "corridos") {
-    let atual1 = new Date(dataInicioObj);
+    const atual1 = new Date(dataInicioObj);
     atual1.setDate(atual1.getDate() + qtd1);
     dataTeoricaEtapa1 = new Date(atual1);
 
-    // Se o termo final da 1ª etapa cair em dia não útil (sáb, dom, feriado), prorroga para o 1º dia útil seguinte
-    // (Art. 5º, § 3º Lei 11.419/2006 e Art. 224, § 1º CPC)
     while (!ehDiaUtil(atual1)) {
       const nomeF = obterNomeFeriado(atual1);
       if (nomeF) {
@@ -788,7 +904,6 @@ function calcularPrazoDuplo(dataInicioObj, qtd1, tipo1, qtd2, tipo2) {
     prorrogouEtapa1 = diasProrrogadosEtapa1 > 0;
     termoEtapa1 = atual1;
   } else {
-    // tipo1 === "uteis"
     const r1 = calcularPrazoUteis(dataInicioObj, qtd1);
     termoEtapa1 = r1.vencimento;
     feriadosEtapa1 = r1.feriados;
@@ -796,21 +911,21 @@ function calcularPrazoDuplo(dataInicioObj, qtd1, tipo1, qtd2, tipo2) {
     dataTeoricaEtapa1 = r1.vencimento;
   }
 
-  // TRANSIÇÃO PARA A ETAPA 2:
-  // A data termoEtapa1 é o dia em que se aperfeiçoou a ciência/fim da dilação.
-  // Pelo Art. 224 do CPC, exclui-se o dia do começo (termoEtapa1) e o prazo conta a partir do 1º dia útil seguinte!
-  let primeiroDiaUtilSeguinte = new Date(termoEtapa1);
+  // Transição (Art. 224 CPC): 1º dia útil seguinte ao término da ciência
+  const primeiroDiaUtilSeguinte = new Date(termoEtapa1);
   primeiroDiaUtilSeguinte.setDate(primeiroDiaUtilSeguinte.getDate() + 1);
   while (!ehDiaUtil(primeiroDiaUtilSeguinte)) {
     primeiroDiaUtilSeguinte.setDate(primeiroDiaUtilSeguinte.getDate() + 1);
   }
 
-  // ETAPA 2 (Prazo Principal, ex.: 10 ou 15 dias úteis de contestação/recurso):
   let res2;
   if (tipo2 === "uteis") {
     res2 = calcularPrazoUteis(termoEtapa1, qtd2);
   } else {
-    res2 = calcularPrazoCorridos(termoEtapa1, qtd2);
+    // Em dias corridos da 2ª etapa, garante início da contagem no 1º dia útil seguinte (Dia 1)
+    const baseCorridos = new Date(primeiroDiaUtilSeguinte);
+    baseCorridos.setDate(baseCorridos.getDate() - 1);
+    res2 = calcularPrazoCorridos(baseCorridos, qtd2);
   }
 
   return {
@@ -865,7 +980,7 @@ window.copiarCertidaoDuplo = () => {
   const tipo2Desc = d.etapa2.tipo === "uteis" ? "dias úteis" : "dias corridos";
 
   const feriadosList = [...d.etapa1.feriados, ...d.etapa2.feriados];
-  const feriadosStr = feriadosList.length > 0 
+  const feriadosStr = feriadosList.length > 0
     ? feriadosList.map(f => `${f.data} (${f.nome})`).join(", ")
     : "Nenhum feriado no período";
 
@@ -941,26 +1056,29 @@ function renderFeriadosChips() {
   const container = document.getElementById("calc-feriados-lista");
   if (!container) return;
 
-  const anoAtual = new Date().getFullYear();
+  const dataInicioStr = document.getElementById("calc-data-inicio")?.value;
+  const anoReferencia = dataInicioStr ? dataParaObj(dataInicioStr).getFullYear() : new Date().getFullYear();
+
   let html = "";
 
   // 1. Nacionais Fixos
   FERIADOS_NACIONAIS.forEach(f => {
-    html += `<span class="badge-feriado nacional"><i class="fas fa-calendar-day"></i> ${f.nome} (${f.data})</span>`;
+    html += `<span class="badge-feriado nacional"><i class="fas fa-calendar-day"></i> ${escapeHtml(f.nome)} (${escapeHtml(f.data)})</span>`;
   });
 
-  // 2. Nacionais Móveis
-  const moveis = calcularFeriadosMoveis(anoAtual);
+  // 2. Nacionais Móveis (referentes ao ano da data selecionada)
+  const moveis = calcularFeriadosMoveis(anoReferencia);
+  html += `<span class="badge-feriado nacional"><i class="fas fa-mask"></i> Carnaval - Seg (${formatarDataBR(moveis.carnaval1)})</span>`;
+  html += `<span class="badge-feriado nacional"><i class="fas fa-mask"></i> Carnaval - Ter (${formatarDataBR(moveis.carnaval2)})</span>`;
   html += `<span class="badge-feriado nacional"><i class="fas fa-church"></i> Sexta-feira Santa (${formatarDataBR(moveis.sextaSanta)})</span>`;
-  html += `<span class="badge-feriado nacional"><i class="fas fa-mask"></i> Carnaval (${formatarDataBR(moveis.carnaval2)})</span>`;
   html += `<span class="badge-feriado nacional"><i class="fas fa-cross"></i> Corpus Christi (${formatarDataBR(moveis.corpusChristi)})</span>`;
 
-  // 3. Feriados Extras e Recessos
+  // 3. Feriados Extras e Recessos (Globais + Rascunho Local)
   feriadosExtra.forEach(f => {
     if (f.tipo === "periodo") {
-      html += `<span class="badge-feriado recesso"><i class="fas fa-calendar-week"></i> ${f.nome} (${f.dataInicio} a ${f.dataFim})</span>`;
+      html += `<span class="badge-feriado recesso"><i class="fas fa-calendar-week"></i> ${escapeHtml(f.nome)} (${escapeHtml(f.dataInicio)} a ${escapeHtml(f.dataFim)})</span>`;
     } else {
-      html += `<span class="badge-feriado extra"><i class="fas fa-calendar-check"></i> ${f.nome} (${f.data})</span>`;
+      html += `<span class="badge-feriado extra"><i class="fas fa-calendar-check"></i> ${escapeHtml(f.nome)} (${escapeHtml(f.data)})</span>`;
     }
   });
 
@@ -1002,16 +1120,28 @@ window.adicionarFeriado = () => {
     toast("aviso", "Preencha o nome e a data do feriado.");
     return;
   }
+  if (!validarFormatoDataBR(data)) {
+    toast("erro", "Data inválida. Use o formato DD/MM ou DD/MM/AAAA (ex.: 24/10 ou 24/10/2027).");
+    return;
+  }
 
-  feriadosExtra.push({ tipo: "dia", nome, data });
-  salvarFeriadosExtraStorage();
+  const novo = { tipo: "dia", nome, data };
+  const chave = gerarChaveFeriado(novo);
+
+  feriadosOcultos = feriadosOcultos.filter(c => c !== chave);
+  if (!feriadosExtra.some(f => gerarChaveFeriado(f) === chave)) {
+    feriadosLocais.push(novo);
+  }
+
+  salvarRascunhoLocalStorage();
+  reconstruirListaFeriados();
   renderFeriadosExtraConfig();
   renderFeriadosChips();
   executarCalculo();
 
   document.getElementById("novo-feriado-nome").value = "";
   document.getElementById("novo-feriado-data").value = "";
-  toast("ok", `Feriado "${nome}" adicionado com sucesso!`);
+  toast("ok", `Feriado "${nome}" adicionado ao rascunho! Exporte feriados.json para publicar.`);
 };
 
 window.adicionarPeriodo = () => {
@@ -1027,9 +1157,21 @@ window.adicionarPeriodo = () => {
     toast("aviso", "Preencha o nome, data de início e data de fim.");
     return;
   }
+  if (!validarFormatoDataBR(dataInicio) || !validarFormatoDataBR(dataFim)) {
+    toast("erro", "Datas inválidas. Use o formato DD/MM ou DD/MM/AAAA (ex.: 20/12 ou 24/03/2027).");
+    return;
+  }
 
-  feriadosExtra.push({ tipo: "periodo", nome, dataInicio, dataFim });
-  salvarFeriadosExtraStorage();
+  const novo = { tipo: "periodo", nome, dataInicio, dataFim };
+  const chave = gerarChaveFeriado(novo);
+
+  feriadosOcultos = feriadosOcultos.filter(c => c !== chave);
+  if (!feriadosExtra.some(f => gerarChaveFeriado(f) === chave)) {
+    feriadosLocais.push(novo);
+  }
+
+  salvarRascunhoLocalStorage();
+  reconstruirListaFeriados();
   renderFeriadosExtraConfig();
   renderFeriadosChips();
   executarCalculo();
@@ -1037,7 +1179,7 @@ window.adicionarPeriodo = () => {
   document.getElementById("novo-periodo-nome").value = "";
   document.getElementById("novo-periodo-inicio").value = "";
   document.getElementById("novo-periodo-fim").value = "";
-  toast("ok", `Período "${nome}" adicionado com sucesso!`);
+  toast("ok", `Período "${nome}" adicionado ao rascunho! Exporte feriados.json para publicar.`);
 };
 
 function renderFeriadosExtraConfig() {
@@ -1049,23 +1191,29 @@ function renderFeriadosExtraConfig() {
     return;
   }
 
+  const chavesGlobais = new Set(feriadosGlobais.map(gerarChaveFeriado));
   let html = "";
   feriadosExtra.forEach((f, index) => {
     const isPeriodo = f.tipo === "periodo";
     const dataDesc = isPeriodo ? `${f.dataInicio} a ${f.dataFim}` : f.data;
     const icone = isPeriodo ? "fa-calendar-week" : "fa-calendar-day";
     const badgeClass = isPeriodo ? "recesso" : "extra";
+    const isServidor = chavesGlobais.has(gerarChaveFeriado(f));
+    const badgeOrigem = isServidor
+      ? `<span class="badge-origem servidor" title="Publicado em feriados.json">Servidor</span>`
+      : `<span class="badge-origem local" title="Salvo apenas neste navegador até exportar feriados.json">Rascunho Local</span>`;
 
     html += `
       <div class="item-feriado-extra">
-        <div style="display:flex; align-items:center; gap:10px;">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <span class="badge-feriado ${badgeClass}" style="font-size:11px;">
             <i class="fas ${icone}"></i> ${isPeriodo ? "Recesso" : "Dia Único"}
           </span>
-          <span style="font-size:14px; font-weight:700; color:var(--text-main);">${f.nome}</span>
-          <span style="font-size:13px; color:var(--text-muted);">(${dataDesc})</span>
+          <span style="font-size:14px; font-weight:700; color:var(--text-main);">${escapeHtml(f.nome)}</span>
+          <span style="font-size:13px; color:var(--text-muted);">(${escapeHtml(dataDesc)})</span>
+          ${badgeOrigem}
         </div>
-        <button class="btn-del-feriado" onclick="confirmarExcluirFeriado(${index})" title="Excluir">
+        <button type="button" class="btn-del-feriado" onclick="confirmarExcluirFeriado(${index})" title="Excluir" aria-label="Excluir feriado">
           <i class="fas fa-trash"></i>
         </button>
       </div>
@@ -1083,15 +1231,21 @@ window.confirmarExcluirFeriado = (index) => {
   const item = feriadosExtra[index];
   if (!item) return;
 
-  document.getElementById("confirmar-msg").innerHTML = `Deseja remover <strong>${item.nome}</strong> da lista de feriados considerados?`;
+  document.getElementById("confirmar-msg").innerHTML = `Deseja remover <strong>${escapeHtml(item.nome)}</strong> da lista de feriados considerados?`;
   document.getElementById("btn-executar-confirmar").onclick = () => {
-    feriadosExtra.splice(index, 1);
-    salvarFeriadosExtraStorage();
+    const chave = gerarChaveFeriado(item);
+    feriadosLocais = feriadosLocais.filter(f => gerarChaveFeriado(f) !== chave);
+    if (feriadosGlobais.some(f => gerarChaveFeriado(f) === chave) && !feriadosOcultos.includes(chave)) {
+      feriadosOcultos.push(chave);
+    }
+
+    salvarRascunhoLocalStorage();
+    reconstruirListaFeriados();
     renderFeriadosExtraConfig();
     renderFeriadosChips();
     executarCalculo();
     fecharModal("modal-confirmar");
-    toast("ok", "Item removido com sucesso.");
+    toast("ok", "Item removido. Exporte feriados.json se quiser aplicar no servidor.");
   };
 
   abrirModal("modal-confirmar");
@@ -1134,15 +1288,15 @@ window.importarFeriadosTJGO2026 = () => {
   document.getElementById("btn-executar-confirmar").onclick = () => {
     let adicionados = 0;
     FERIADOS_TJGO_2026_OFICIAIS.forEach(novo => {
-      const existe = feriadosExtra.some(f => 
-        f.nome === novo.nome && (f.data === novo.data || f.dataInicio === novo.dataInicio)
-      );
-      if (!existe) {
-        feriadosExtra.push(novo);
+      const chave = gerarChaveFeriado(novo);
+      feriadosOcultos = feriadosOcultos.filter(c => c !== chave);
+      if (!feriadosExtra.some(f => gerarChaveFeriado(f) === chave) && !feriadosLocais.some(f => gerarChaveFeriado(f) === chave)) {
+        feriadosLocais.push(novo);
         adicionados++;
       }
     });
-    salvarFeriadosExtraStorage();
+    salvarRascunhoLocalStorage();
+    reconstruirListaFeriados();
     renderFeriadosExtraConfig();
     renderFeriadosChips();
     executarCalculo();
@@ -1169,18 +1323,19 @@ window.importarArquivoJSON = (event) => {
         return;
       }
       let adicionados = 0;
-      dados.forEach(novo => {
-        if (novo && novo.nome && (novo.data || (novo.dataInicio && novo.dataFim))) {
-          const existe = feriadosExtra.some(f => 
-            f.nome === novo.nome && (f.data === novo.data || f.dataInicio === novo.dataInicio)
-          );
-          if (!existe) {
-            feriadosExtra.push(novo);
+      dados.forEach(item => {
+        const novo = normalizarItemFeriado(item);
+        if (novo) {
+          const chave = gerarChaveFeriado(novo);
+          feriadosOcultos = feriadosOcultos.filter(c => c !== chave);
+          if (!feriadosExtra.some(f => gerarChaveFeriado(f) === chave) && !feriadosLocais.some(f => gerarChaveFeriado(f) === chave)) {
+            feriadosLocais.push(novo);
             adicionados++;
           }
         }
       });
-      salvarFeriadosExtraStorage();
+      salvarRascunhoLocalStorage();
+      reconstruirListaFeriados();
       renderFeriadosExtraConfig();
       renderFeriadosChips();
       executarCalculo();
@@ -1196,14 +1351,21 @@ window.importarArquivoJSON = (event) => {
 };
 
 window.exportarFeriadosJSON = () => {
-  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(feriadosExtra, null, 2));
+  const listaLimpa = feriadosExtra.map(f => {
+    if (f.tipo === "periodo" || f.dataInicio) {
+      return { tipo: "periodo", nome: f.nome, dataInicio: f.dataInicio, dataFim: f.dataFim };
+    }
+    return { tipo: "dia", nome: f.nome, data: f.data };
+  });
+
+  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(listaLimpa, null, 2));
   const downloadAnchor = document.createElement("a");
   downloadAnchor.setAttribute("href", dataStr);
-  downloadAnchor.setAttribute("download", `prazocontrol_feriados_${new Date().toISOString().slice(0, 10)}.json`);
+  downloadAnchor.setAttribute("download", "feriados.json");
   document.body.appendChild(downloadAnchor);
   downloadAnchor.click();
   downloadAnchor.remove();
-  toast("ok", "Arquivo JSON exportado com sucesso!");
+  toast("ok", "Arquivo feriados.json exportado! Suba-o no repositório do GitHub para publicar.");
 };
 
 window.restaurarFeriadosPadrao = () => {
@@ -1211,15 +1373,18 @@ window.restaurarFeriadosPadrao = () => {
     toast("erro", "Acesso restrito ao administrador.");
     return;
   }
-  document.getElementById("confirmar-msg").innerHTML = `Deseja restaurar a lista inicial padrão de feriados e recessos?`;
-  document.getElementById("btn-executar-confirmar").onclick = () => {
-    feriadosExtra = [...FERIADOS_PADRAO_EXTRA];
-    salvarFeriadosExtraStorage();
+  document.getElementById("confirmar-msg").innerHTML = `Deseja descartar os rascunhos locais deste navegador e sincronizar com o arquivo <code>feriados.json</code> publicado no servidor?`;
+  document.getElementById("btn-executar-confirmar").onclick = async () => {
+    feriadosLocais = [];
+    feriadosOcultos = [];
+    salvarRascunhoLocalStorage();
+    await carregarFeriadosDoServidor();
+    reconstruirListaFeriados();
     renderFeriadosExtraConfig();
     renderFeriadosChips();
     executarCalculo();
     fecharModal("modal-confirmar");
-    toast("ok", "Feriados padrão restaurados.");
+    toast("ok", "Lista sincronizada com o servidor (feriados.json).");
   };
   abrirModal("modal-confirmar");
 };
@@ -1262,7 +1427,13 @@ window.toast = (tipo, mensagem) => {
   };
   const icon = icones[tipo] || "fa-info-circle";
 
-  toastEl.innerHTML = `<i class="fas ${icon}"></i> <span>${mensagem}</span>`;
+  const iconEl = document.createElement("i");
+  iconEl.className = `fas ${icon}`;
+  const spanEl = document.createElement("span");
+  spanEl.textContent = mensagem;
+
+  toastEl.appendChild(iconEl);
+  toastEl.appendChild(spanEl);
   wrap.appendChild(toastEl);
 
   setTimeout(() => {

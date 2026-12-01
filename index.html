@@ -23,7 +23,7 @@
         <div class="logo-icon"><i class="fas fa-scale-balanced"></i></div>
         <span class="logo-text">PrazoControl</span>
       </div>
-      <button class="btn-toggle-sidebar" onclick="toggleSidebar()" title="Recolher / Expandir menu">
+      <button class="btn-toggle-sidebar" onclick="toggleSidebar()" title="Recolher / Expandir menu" aria-label="Recolher ou expandir menu lateral">
         <i class="fas fa-angles-left" id="toggle-sidebar-icon"></i>
       </button>
     </div>
@@ -47,8 +47,8 @@
     <div class="sidebar-footer">
       <div class="theme-toggle-area">
         <i class="fas fa-sun" style="font-size:12px"></i>
-        <label class="switch">
-          <input type="checkbox" id="theme-switch" onchange="toggleTheme()"/>
+        <label class="switch" title="Alternar tema claro/escuro">
+          <input type="checkbox" id="theme-switch" onchange="toggleTheme()" aria-label="Alternar tema claro ou escuro"/>
           <span class="slider"></span>
         </label>
         <i class="fas fa-moon" style="font-size:12px"></i>
@@ -56,13 +56,13 @@
 
       <!-- PERFIL DO USUÁRIO -->
       <div class="user-profile">
-        <div class="user-avatar" id="user-avatar">G</div>
+        <div class="user-avatar visitor" id="user-avatar">V</div>
         <div class="user-info">
-          <div class="user-name" id="user-nome">Gustavo</div>
-          <div class="user-role is-adm" id="user-role">ADMINISTRADOR</div>
+          <div class="user-name" id="user-nome">Visitante</div>
+          <div class="user-role" id="user-role">ACESSO PÚBLICO</div>
         </div>
-        <button class="btn-action-user logout" id="btn-auth-action" onclick="toggleAuthAdmin()" title="Sair do modo administrador">
-          <i class="fas fa-right-from-bracket" id="icon-auth-action"></i>
+        <button class="btn-action-user" id="btn-auth-action" onclick="toggleAuthAdmin()" title="Entrar como administrador" aria-label="Alternar autenticação de administrador">
+          <i class="fas fa-key" id="icon-auth-action"></i>
         </button>
       </div>
     </div>
@@ -72,10 +72,10 @@
        CONTEÚDO PRINCIPAL
   ═══════════════════════════════ -->
   <main class="main-content">
-    
+
     <header class="content-header">
       <div style="display:flex;align-items:center;gap:12px">
-        <button class="btn-menu-mobile" onclick="toggleMobileMenu()">
+        <button class="btn-menu-mobile" onclick="toggleMobileMenu()" aria-label="Abrir menu">
           <i class="fas fa-bars"></i>
         </button>
         <div class="page-title-wrap">
@@ -92,7 +92,7 @@
     <!-- ══ SEÇÃO: CALCULADORA ══ -->
     <section id="tela-calc" class="tela-section">
       <div class="calc-grid">
-        
+
         <!-- CARD ESQUERDO: DADOS -->
         <div class="form-card" style="height:fit-content; width:100%;">
           <div class="form-section-title">
@@ -110,7 +110,7 @@
           </div>
 
           <div class="fgroup">
-            <label id="lbl-data-inicio">Data de Início <span class="req">*</span></label>
+            <label id="lbl-data-inicio" for="calc-data-inicio">Data de Início <span class="req">*</span></label>
             <input type="date" id="calc-data-inicio" oninput="executarCalculo()"/>
           </div>
 
@@ -118,18 +118,25 @@
           <div id="form-modo-simples">
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
               <div class="fgroup">
-                <label>Dias Úteis</label>
-                <input type="number" id="calc-dias-uteis" placeholder="0" min="0" value="0" oninput="executarCalculo()"/>
+                <label for="calc-dias-uteis">Dias Úteis</label>
+                <input type="number" id="calc-dias-uteis" placeholder="0" min="0" max="3650" value="0" oninput="executarCalculo()"/>
               </div>
               <div class="fgroup">
-                <label>Dias Corridos</label>
-                <input type="number" id="calc-dias-corridos" placeholder="0" min="0" value="0" oninput="executarCalculo()"/>
+                <label for="calc-dias-corridos">Dias Corridos</label>
+                <input type="number" id="calc-dias-corridos" placeholder="0" min="0" max="3650" value="0" oninput="executarCalculo()"/>
               </div>
             </div>
           </div>
 
           <!-- FORMULÁRIO: MODO PRAZO DUPLO / COMPOSTO -->
           <div id="form-modo-duplo" class="hidden">
+            <div class="presets-duplo-wrap">
+              <button type="button" class="btn-preset-duplo ativo" onclick="aplicarPresetDuplo(10, 'corridos', 10, 'uteis', this)">10c + 10u</button>
+              <button type="button" class="btn-preset-duplo" onclick="aplicarPresetDuplo(10, 'corridos', 15, 'uteis', this)">10c + 15u</button>
+              <button type="button" class="btn-preset-duplo" onclick="aplicarPresetDuplo(10, 'corridos', 5, 'uteis', this)">10c + 5u</button>
+              <button type="button" class="btn-preset-duplo" onclick="aplicarPresetDuplo(20, 'corridos', 15, 'uteis', this)">20c + 15u</button>
+            </div>
+
             <!-- 1ª ETAPA -->
             <div style="background:var(--bg-app);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px">
               <div style="font-size:12px;font-weight:700;color:var(--text-main);display:flex;align-items:center;gap:6px;margin-bottom:10px">
@@ -138,11 +145,11 @@
               </div>
               <div style="display:grid;grid-template-columns:1fr 1.35fr;gap:10px">
                 <div class="fgroup" style="margin:0">
-                  <label style="font-size:11px">Qtd. Dias</label>
-                  <input type="number" id="calc-duplo-qtd1" min="1" value="10" oninput="executarCalculo()"/>
+                  <label style="font-size:11px" for="calc-duplo-qtd1">Qtd. Dias</label>
+                  <input type="number" id="calc-duplo-qtd1" min="1" max="3650" value="10" oninput="executarCalculo()"/>
                 </div>
                 <div class="fgroup" style="margin:0">
-                  <label style="font-size:11px">Tipo Contagem</label>
+                  <label style="font-size:11px" for="calc-duplo-tipo1">Tipo Contagem</label>
                   <select id="calc-duplo-tipo1" onchange="executarCalculo()">
                     <option value="corridos" selected>Dias Corridos</option>
                     <option value="uteis">Dias Úteis</option>
@@ -159,11 +166,11 @@
               </div>
               <div style="display:grid;grid-template-columns:1fr 1.35fr;gap:10px">
                 <div class="fgroup" style="margin:0">
-                  <label style="font-size:11px">Qtd. Dias</label>
-                  <input type="number" id="calc-duplo-qtd2" min="1" value="10" oninput="executarCalculo()"/>
+                  <label style="font-size:11px" for="calc-duplo-qtd2">Qtd. Dias</label>
+                  <input type="number" id="calc-duplo-qtd2" min="1" max="3650" value="10" oninput="executarCalculo()"/>
                 </div>
                 <div class="fgroup" style="margin:0">
-                  <label style="font-size:11px">Tipo Contagem</label>
+                  <label style="font-size:11px" for="calc-duplo-tipo2">Tipo Contagem</label>
                   <select id="calc-duplo-tipo2" onchange="executarCalculo()">
                     <option value="uteis" selected>Dias Úteis (CPC)</option>
                     <option value="corridos">Dias Corridos</option>
@@ -182,7 +189,7 @@
 
         <!-- CARD DIREITO: RESULTADO -->
         <div id="calc-resultado-wrap" style="display:flex;flex-direction:column;gap:18px">
-          
+
           <!-- RESULTADO DIAS ÚTEIS -->
           <div id="calc-res-uteis" class="form-card hidden" style="border-left:4px solid var(--primary); width:100%;">
             <div class="form-section-title" style="margin-bottom:12px">
@@ -192,7 +199,7 @@
               Data de Vencimento
             </div>
             <div id="calc-res-uteis-data" style="font-size:32px;font-weight:800;color:var(--primary);margin-bottom:12px;letter-spacing:-0.5px"></div>
-            
+
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
               <div style="background:var(--bg-app);border-radius:10px;padding:12px;border:1px solid var(--border)">
                 <div style="font-size:10px;color:var(--text-muted);font-weight:700;text-transform:uppercase;letter-spacing:.5px">Dias Contados</div>
@@ -205,6 +212,9 @@
             </div>
 
             <div id="calc-res-uteis-detalhes" style="margin-top:14px;border-top:1px dashed var(--border);padding-top:12px;font-size:13px;color:var(--text-muted)"></div>
+            <button type="button" class="btn-sec btn-copy-cert" onclick="copiarCertidaoSimples('uteis')">
+              <i class="fas fa-copy"></i> Copiar Certidão (Dias Úteis)
+            </button>
           </div>
 
           <!-- RESULTADO DIAS CORRIDOS -->
@@ -216,7 +226,7 @@
               Data de Vencimento
             </div>
             <div id="calc-res-corridos-data" style="font-size:32px;font-weight:800;color:var(--purple);margin-bottom:12px;letter-spacing:-0.5px"></div>
-            
+
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
               <div style="background:var(--bg-app);border-radius:10px;padding:12px;border:1px solid var(--border)">
                 <div style="font-size:10px;color:var(--text-muted);font-weight:700;text-transform:uppercase;letter-spacing:.5px">Dias Contados</div>
@@ -229,6 +239,9 @@
             </div>
 
             <div id="calc-res-corridos-detalhes" style="margin-top:14px;border-top:1px dashed var(--border);padding-top:12px;font-size:13px;color:var(--text-muted)"></div>
+            <button type="button" class="btn-sec btn-copy-cert" onclick="copiarCertidaoSimples('corridos')">
+              <i class="fas fa-copy"></i> Copiar Certidão (Dias Corridos)
+            </button>
           </div>
 
           <!-- RESULTADO PRAZO DUPLO / COMPOSTO -->
@@ -260,6 +273,9 @@
 
             <!-- DETALHES, FERIADOS E FUNDAMENTAÇÃO -->
             <div id="calc-res-duplo-detalhes" style="margin-top:16px;border-top:1px dashed var(--border);padding-top:12px;font-size:13px;color:var(--text-muted)"></div>
+            <button type="button" class="btn-sec btn-copy-cert" onclick="copiarCertidaoDuplo()">
+              <i class="fas fa-copy"></i> Copiar Certidão de Prazo Duplo
+            </button>
           </div>
 
           <!-- ESTADO VAZIO INICIAL -->
@@ -284,7 +300,7 @@
 
     <!-- ══ SEÇÃO: CONFIGURAÇÕES (RESTRITA AO ADM) ══ -->
     <section id="tela-config" class="tela-section hidden">
-      
+
       <!-- BLOQUEIO PARA NÃO ADM -->
       <div id="config-lock-screen" class="form-card hidden" style="max-width:650px;margin:20px auto;text-align:center;padding:48px 32px">
         <div style="width:64px;height:64px;border-radius:20px;background:rgba(245, 158, 11, 0.15);color:var(--warning);display:flex;align-items:center;justify-content:center;font-size:28px;margin:0 auto 20px">
@@ -301,56 +317,64 @@
 
       <!-- PAINEL REAL DE CONFIGURAÇÕES (QUANDO ADM AUTENTICADO) -->
       <div id="config-admin-panel" style="display:flex;flex-direction:column;gap:24px;max-width:1000px">
-        
+
         <!-- CARD: FERIADOS EXTRAS E RECESSOS -->
         <div class="form-card">
           <div class="form-section-title">
             <i class="fas fa-calendar-plus" style="color:var(--primary)"></i> Feriados Extras e Períodos de Recesso
           </div>
-          <p style="font-size:13px;color:var(--text-muted);margin-bottom:18px">
+          <p style="font-size:13px;color:var(--text-muted);margin-bottom:14px">
             Adicione feriados estaduais, municipais ou períodos de suspensão/recesso (ex.: Recesso Forense Art. 220 CPC).
           </p>
 
+          <div class="sync-banner">
+            <i class="fas fa-cloud-arrow-up"></i>
+            <div>
+              <strong>Publicação para todos os computadores (GitHub Pages):</strong>
+              os cadastros abaixo ficam salvos neste navegador como rascunho. Para que todas as pessoas vejam as alterações em qualquer computador, clique em <strong>Exportar feriados.json</strong> na seção abaixo e substitua o arquivo <code>feriados.json</code> no repositório do GitHub.
+            </div>
+          </div>
+
           <!-- SELETOR DE TIPO -->
           <div class="cfg-tabs">
-            <button class="cfg-tab-btn ativo" id="btn-tipo-dia" onclick="setTipoCadastroFeriado('dia')">
+            <button type="button" class="cfg-tab-btn ativo" id="btn-tipo-dia" onclick="setTipoCadastroFeriado('dia')">
               <i class="fas fa-calendar-day"></i> Dia Único
             </button>
-            <button class="cfg-tab-btn" id="btn-tipo-periodo" onclick="setTipoCadastroFeriado('periodo')">
+            <button type="button" class="cfg-tab-btn" id="btn-tipo-periodo" onclick="setTipoCadastroFeriado('periodo')">
               <i class="fas fa-calendar-week"></i> Período / Recesso
             </button>
           </div>
 
           <!-- FORM: DIA ÚNICO -->
-          <div id="add-feriado-row" style="display:grid;grid-template-columns:1fr 180px auto;gap:12px;align-items:flex-end">
+          <div id="add-feriado-row" class="cfg-grid-dia">
             <div class="fgroup" style="margin:0">
-              <label>Nome do Feriado</label>
+              <label for="novo-feriado-nome">Nome do Feriado</label>
               <input type="text" id="novo-feriado-nome" placeholder="Ex: Aniversário da Cidade / Padroeira"/>
             </div>
             <div class="fgroup" style="margin:0">
-              <label>Data (DD/MM ou DD/MM/AAAA)</label>
+              <label for="novo-feriado-data">Data (DD/MM ou DD/MM/AAAA)</label>
               <input type="text" id="novo-feriado-data" placeholder="Ex: 24/10" maxlength="10"/>
             </div>
-            <button class="btn-pri" style="height:44px" onclick="adicionarFeriado()" title="Adicionar Feriado">
+            <button type="button" class="btn-pri" style="height:44px" onclick="adicionarFeriado()" title="Adicionar Feriado">
               <i class="fas fa-plus"></i> Adicionar
             </button>
           </div>
 
           <!-- FORM: PERÍODO / RECESSO -->
-          <div id="add-periodo-row" class="hidden" style="display:grid;grid-template-columns:1fr 140px 140px auto;gap:12px;align-items:flex-end">
+          <div id="add-periodo-row" class="cfg-grid-periodo hidden">
             <div class="fgroup" style="margin:0">
-              <label>Nome do Período / Suspensão</label>
+              <label for="novo-periodo-nome">Nome do Período / Suspensão</label>
               <input type="text" id="novo-periodo-nome" placeholder="Ex: Recesso Forense (Art. 220 CPC)"/>
             </div>
             <div class="fgroup" style="margin:0">
-              <label>Data Início (DD/MM)</label>
+              <label for="novo-periodo-inicio">Data Início (DD/MM ou DD/MM/AAAA)</label>
               <input type="text" id="novo-periodo-inicio" placeholder="20/12" maxlength="10"/>
             </div>
             <div class="fgroup" style="margin:0">
-              <label>Data Fim (DD/MM)</label>
+              <label for="novo-periodo-fim">Data Fim (DD/MM ou DD/MM/AAAA)</label>
               <input type="text" id="novo-periodo-fim" placeholder="20/01" maxlength="10"/>
             </div>
-            <button class="btn-pri" style="height:44px" onclick="adicionarPeriodo()" title="Adicionar Período">
+            <button type="button" class="btn-pri" style="height:44px" onclick="adicionarPeriodo()" title="Adicionar Período">
               <i class="fas fa-plus"></i> Adicionar
             </button>
           </div>
@@ -364,53 +388,53 @@
           </div>
         </div>
 
+        <!-- CARD: DADOS & IMPORTAÇÃO / EXPORTAÇÃO -->
+        <div class="form-card">
+          <div class="form-section-title">
+            <i class="fas fa-database" style="color:var(--text-muted)"></i> Publicação, Importação e Backup
+          </div>
+          <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px">
+            Exporte o arquivo <code>feriados.json</code> atualizado para subir no GitHub Pages, importe o calendário oficial do TJGO 2026 ou sincronize com o arquivo publicado no servidor.
+          </p>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn-pri" onclick="exportarFeriadosJSON()" title="Baixar arquivo feriados.json pronto para publicar no GitHub Pages">
+              <i class="fas fa-file-export"></i> Exportar feriados.json (GitHub)
+            </button>
+
+            <button type="button" class="btn-sec" onclick="importarFeriadosTJGO2026()" title="Importar os feriados e recessos do calendário oficial do TJGO 2026">
+              <i class="fas fa-calendar-check" style="color:var(--primary)"></i> Importar TJGO 2026
+            </button>
+
+            <button type="button" class="btn-sec" onclick="document.getElementById('input-importar-json').click()" title="Carregar qualquer arquivo JSON de feriados">
+              <i class="fas fa-file-arrow-up"></i> Carregar Arquivo JSON
+            </button>
+            <input type="file" id="input-importar-json" accept=".json" style="display:none" onchange="importarArquivoJSON(event)"/>
+
+            <button type="button" class="btn-sec" onclick="restaurarFeriadosPadrao()" title="Descartar rascunhos locais e recarregar o feriados.json do servidor">
+              <i class="fas fa-rotate"></i> Sincronizar com Servidor
+            </button>
+          </div>
+        </div>
+
         <!-- CARD: SEGURANÇA E SENHA DO ADM -->
         <div class="form-card">
           <div class="form-section-title">
             <i class="fas fa-shield-halved" style="color:var(--warning)"></i> Segurança do Administrador
           </div>
           <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px">
-            Altere a senha de acesso ao painel de configurações de administrador.
+            Altere a senha de acesso ao painel de configurações neste navegador.
           </p>
-          <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:14px;align-items:flex-end;max-width:700px">
+          <div class="cfg-grid-senha">
             <div class="fgroup" style="margin:0">
-              <label>Nova Senha</label>
+              <label for="adm-nova-senha">Nova Senha</label>
               <input type="password" id="adm-nova-senha" placeholder="Mínimo 6 caracteres"/>
             </div>
             <div class="fgroup" style="margin:0">
-              <label>Confirmar Nova Senha</label>
+              <label for="adm-confirma-senha">Confirmar Nova Senha</label>
               <input type="password" id="adm-confirma-senha" placeholder="Repita a nova senha"/>
             </div>
-            <button class="btn-pri" style="height:44px" onclick="alterarSenhaAdm()">
+            <button type="button" class="btn-pri" style="height:44px" onclick="alterarSenhaAdm()">
               <i class="fas fa-key"></i> Salvar Senha
-            </button>
-          </div>
-        </div>
-
-        <!-- CARD: DADOS & IMPORTAÇÃO / EXPORTAÇÃO -->
-        <div class="form-card">
-          <div class="form-section-title">
-            <i class="fas fa-database" style="color:var(--text-muted)"></i> Importação, Exportação e Backup
-          </div>
-          <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px">
-            Importe o calendário oficial de feriados do TJGO 2026, envie um arquivo <code>.json</code> do seu computador ou exporte seus dados.
-          </p>
-          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
-            <button class="btn-pri" onclick="importarFeriadosTJGO2026()" title="Importar os feriados e recessos do calendário oficial do TJGO 2026">
-              <i class="fas fa-file-pdf" style="color:#fecdd3"></i> Importar Feriados TJGO 2026
-            </button>
-
-            <button class="btn-sec" onclick="document.getElementById('input-importar-json').click()" title="Carregar qualquer arquivo JSON de feriados">
-              <i class="fas fa-file-arrow-up"></i> Carregar Arquivo JSON
-            </button>
-            <input type="file" id="input-importar-json" accept=".json" style="display:none" onchange="importarArquivoJSON(event)"/>
-
-            <button class="btn-sec" onclick="exportarFeriadosJSON()" title="Baixar feriados cadastrados em formato JSON">
-              <i class="fas fa-file-export"></i> Exportar Feriados (JSON)
-            </button>
-
-            <button class="btn-sec" onclick="restaurarFeriadosPadrao()" title="Restaurar lista inicial padrão">
-              <i class="fas fa-arrow-rotate-left"></i> Restaurar Padrão
             </button>
           </div>
         </div>
@@ -428,7 +452,7 @@
   <div class="modal-box">
     <div class="modal-header">
       <h3><i class="fas fa-shield-halved" style="color:var(--primary)"></i> Autenticação ADM</h3>
-      <button class="btn-close-modal" onclick="fecharModal('modal-login-adm')">
+      <button type="button" class="btn-close-modal" onclick="fecharModal('modal-login-adm')" aria-label="Fechar modal">
         <i class="fas fa-xmark"></i>
       </button>
     </div>
@@ -436,12 +460,12 @@
       Digite a senha de administrador para acessar e gerenciar as configurações do sistema.
     </p>
     <div class="fgroup">
-      <label>Senha do Administrador</label>
+      <label for="input-senha-adm">Senha do Administrador</label>
       <input type="password" id="input-senha-adm" placeholder="Digite a senha..." onkeydown="if(event.key==='Enter') autenticarAdm()"/>
     </div>
     <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px">
-      <button class="btn-sec" onclick="fecharModal('modal-login-adm')">Cancelar</button>
-      <button class="btn-pri" onclick="autenticarAdm()">
+      <button type="button" class="btn-sec" onclick="fecharModal('modal-login-adm')">Cancelar</button>
+      <button type="button" class="btn-pri" onclick="autenticarAdm()">
         <i class="fas fa-arrow-right-to-bracket"></i> Entrar
       </button>
     </div>
@@ -457,16 +481,16 @@
 <div class="modal-overlay" id="modal-confirmar">
   <div class="modal-box" style="max-width:380px">
     <div class="modal-header">
-      <h3 style="color:var(--danger)"><i class="fas fa-triangle-exclamation"></i> Excluir Item</h3>
-      <button class="btn-close-modal" onclick="fecharModal('modal-confirmar')">
+      <h3 style="color:var(--danger)"><i class="fas fa-triangle-exclamation"></i> Confirmar Ação</h3>
+      <button type="button" class="btn-close-modal" onclick="fecharModal('modal-confirmar')" aria-label="Fechar modal">
         <i class="fas fa-xmark"></i>
       </button>
     </div>
     <p id="confirmar-msg" style="font-size:13px;color:var(--text-muted);margin-bottom:20px"></p>
     <div style="display:flex;justify-content:flex-end;gap:10px">
-      <button class="btn-sec" onclick="fecharModal('modal-confirmar')">Cancelar</button>
-      <button class="btn-pri" id="btn-executar-confirmar" style="background:var(--danger)">
-        <i class="fas fa-trash"></i> Confirmar
+      <button type="button" class="btn-sec" onclick="fecharModal('modal-confirmar')">Cancelar</button>
+      <button type="button" class="btn-pri" id="btn-executar-confirmar" style="background:var(--danger)">
+        <i class="fas fa-check"></i> Confirmar
       </button>
     </div>
   </div>

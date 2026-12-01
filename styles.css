@@ -406,6 +406,8 @@ input:checked + .slider:before {
   margin-bottom: 28px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
+  gap: 12px;
+  flex-wrap: wrap;
 }
 .page-title-wrap h1 {
   font-size: 26px;
@@ -554,6 +556,11 @@ input:checked + .slider:before {
   border-color: var(--text-light);
 }
 
+.btn-copy-cert {
+  margin-top: 14px;
+  width: 100%;
+}
+
 /* ═══════════════════════════════
    CHIPS / BADGES DE FERIADOS
 ═══════════════════════════════ */
@@ -590,6 +597,22 @@ input:checked + .slider:before {
   border-color: rgba(124, 58, 237, 0.3);
 }
 
+.badge-origem {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.badge-origem.servidor {
+  background: var(--success-light);
+  color: var(--success);
+}
+.badge-origem.local {
+  background: var(--warning-light);
+  color: var(--warning);
+}
+
 /* ═══════════════════════════════
    CONFIGURAÇÕES & TABS
 ═══════════════════════════════ */
@@ -597,6 +620,7 @@ input:checked + .slider:before {
   display: flex;
   gap: 8px;
   margin-bottom: 20px;
+  flex-wrap: wrap;
 }
 .cfg-tab-btn {
   padding: 8px 16px;
@@ -620,6 +644,53 @@ input:checked + .slider:before {
   border-color: var(--primary);
 }
 
+.cfg-grid-dia {
+  display: grid;
+  grid-template-columns: 1fr 190px auto;
+  gap: 12px;
+  align-items: flex-end;
+}
+.cfg-grid-periodo {
+  display: grid;
+  grid-template-columns: 1fr 150px 150px auto;
+  gap: 12px;
+  align-items: flex-end;
+}
+.cfg-grid-senha {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 14px;
+  align-items: flex-end;
+  max-width: 700px;
+}
+
+@media (max-width: 700px) {
+  .cfg-grid-dia,
+  .cfg-grid-periodo,
+  .cfg-grid-senha {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sync-banner {
+  background: var(--warning-light);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--text-main);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 16px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.sync-banner i {
+  color: var(--warning);
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
 .feriados-extra-list {
   display: flex;
   flex-direction: column;
@@ -630,6 +701,7 @@ input:checked + .slider:before {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 12px 16px;
   background: var(--bg-app);
   border-radius: var(--radius-md);
@@ -647,6 +719,7 @@ input:checked + .slider:before {
   padding: 6px 10px;
   border-radius: var(--radius-xs);
   transition: var(--trans);
+  flex-shrink: 0;
 }
 .btn-del-feriado:hover {
   background: var(--danger-light);
@@ -778,6 +851,12 @@ input:checked + .slider:before {
   }
 }
 
+.presets-duplo-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
 .btn-preset-duplo {
   background: var(--bg-app);
   border: 1px solid var(--border);
